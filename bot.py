@@ -780,7 +780,7 @@ class RecordModal(discord.ui.Modal):
             if current_parameter is None:
                 await interaction.edit_original_response(content=violation(2, "El mapa ya no está activo en la configuración de REDLIST."), embed=None, view=None)
                 return
-            if str(current_parameter.get("requiredLaps")) != str(parameter.get("requiredLaps")):
+            if str(current_parameter.get("requiredLaps")) != str(self.parameter.get("requiredLaps")):
                 await interaction.edit_original_response(content="La configuración de vueltas cambió mientras preparabas el registro. Inicia de nuevo con el parámetro actualizado.", embed=None, view=None)
                 return
             if current_parameter.get("lapsApplicable") and int(laps) != int(current_parameter["requiredLaps"]):
