@@ -615,26 +615,27 @@ class StartRecordView(discord.ui.View):
         if interaction.user.id != self.flow.owner_id:
             await interaction.response.send_message("Esta captura pertenece a otra persona; inicia el registro desde tu propia publicación.", ephemeral=True)
             return
+        # Acknowledge the button immediately: the Apps Script request can take
+        # longer than Discord's three-second interaction response deadline.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             parameters = await get_config()
         except RedlistAPIError as exc:
-            await interaction.response.send_message(f"REDLIST no pudo leer la configuración de mapas: {exc}", ephemeral=True)
+            await interaction.edit_original_response(content=f"REDLIST no pudo leer la configuración de mapas: {exc}", view=None)
             return
         modalities = sorted({p["modality"] for p in parameters if self.flow.fixed_modality is None or p["modality"] == self.flow.fixed_modality})
         if not modalities:
-            await interaction.response.send_message("No hay mapas activos disponibles para esta modalidad.", ephemeral=True)
+            await interaction.edit_original_response(content="No hay mapas activos disponibles para esta modalidad.", view=None)
             return
         if self.flow.fixed_modality:
-            await interaction.response.send_message(
-                f"Selecciona el mapa de **{self.flow.fixed_modality}**. El juego aparece en cada opción.",
+            await interaction.edit_original_response(
+                content=f"Selecciona el mapa de **{self.flow.fixed_modality}**. El juego aparece en cada opción.",
                 view=MapSelectView(self.flow, parameters, self.flow.fixed_modality, 0),
-                ephemeral=True,
             )
         else:
-            await interaction.response.send_message(
-                "Selecciona la modalidad. Después elegirás el mapa; cada opción indica también el juego.",
+            await interaction.edit_original_response(
+                content="Selecciona la modalidad. Después elegirás el mapa; cada opción indica también el juego.",
                 view=ModalitySelectView(self.flow, parameters),
-                ephemeral=True,
             )
 
 
@@ -1219,8 +1220,7 @@ class GoatPagerView(discord.ui.View):
 # Slash commands.
 # ---------------------------------------------------------------------------
 
-@bot.tree.command(name="redlist", description="Consulta tu ranking, un mapa o el ranking general de GOATs.")
-@app_commands.guilds(GUILD_OBJECT)
+@bot.tree.command(name="redlist", description="Consulta tu ranking, un mapa o el ranking general de GOATs.", guild=GUILD_OBJECT)
 async def redlist_command(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(
         "¿Qué ranking quieres consultar?",
@@ -1258,22 +1258,19 @@ async def admin_status_change(interaction: discord.Interaction, record_id: str, 
         await interaction.edit_original_response(content=f"No se cambió el registro: {exc}")
 
 
-@bot.tree.command(name="redlist_anular", description="Anula un registro vigente. Solo Admin REDLIST.")
-@app_commands.guilds(GUILD_OBJECT)
+@bot.tree.command(name="redlist_anular", description="Anula un registro vigente. Solo Admin REDLIST.", guild=GUILD_OBJECT)
 @app_commands.describe(record_id="ID del registro en la Sheet", motivo="Motivo de la anulación")
 async def redlist_anular(interaction: discord.Interaction, record_id: str, motivo: str) -> None:
     await admin_status_change(interaction, record_id, motivo, "ANULADO")
 
 
-@bot.tree.command(name="redlist_restaurar", description="Restaura un registro anulado. Solo Admin REDLIST.")
-@app_commands.guilds(GUILD_OBJECT)
+@bot.tree.command(name="redlist_restaurar", description="Restaura un registro anulado. Solo Admin REDLIST.", guild=GUILD_OBJECT)
 @app_commands.describe(record_id="ID del registro en la Sheet", motivo="Motivo para deshacer la anulación")
 async def redlist_restaurar(interaction: discord.Interaction, record_id: str, motivo: str) -> None:
     await admin_status_change(interaction, record_id, motivo, "VIGENTE")
 
 
-@bot.tree.command(name="redlist_sync", description="Crea o reconcilia los rankings de mapas activos. Solo Admin REDLIST.")
-@app_commands.guilds(GUILD_OBJECT)
+@bot.tree.command(name="redlist_sync", description="Crea o reconcilia los rankings de mapas activos. Solo Admin REDLIST.", guild=GUILD_OBJECT)
 async def redlist_sync(interaction: discord.Interaction) -> None:
     if not isinstance(interaction.user, discord.Member) or not has_admin_role(interaction.user):
         await interaction.response.send_message("Esta acción requiere el rol Admin REDLIST.", ephemeral=True)
@@ -1292,6 +1289,10 @@ async def redlist_sync(interaction: discord.Interaction) -> None:
 @bot.event
 async def setup_hook() -> None:
     try:
+        # Remove stale global registrations from earlier versions, then publish
+        # the current commands explicitly to the REDLIST server.
+        bot.tree.clear_commands(guild=None)
+        await bot.tree.sync()
         synced = await bot.tree.sync(guild=GUILD_OBJECT)
         log.info("Comandos REDLIST sincronizados en el servidor: %s", len(synced))
     except discord.HTTPException:
